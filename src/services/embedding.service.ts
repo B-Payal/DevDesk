@@ -137,6 +137,9 @@
 
 
 import ai from "../config/gemini.js";
+import { createHash } from "node:crypto";
+import {getCache , setCache} from "./cache.service.js";
+import { create } from "node:domain";
 
 const EMBEDDING_DIMENSIONS=768;
 const EMBEDDING_MODEL='gemini-embedding-2'
@@ -180,13 +183,40 @@ const isRetryable = (error: unknown):boolean=>{
   ].includes(code ?? "");
 }
 
+const QUERY_EMBEDDING_TTL = 60 * 60 * 24;
 
 export const generateQueryEmbedding=async (query: string ): Promise<number[]>=>{
 
     if(!query.trim()){
         throw new Error("embedding cannot be generated for empty text")
     }
+    const normalizedQuery = query.trim().replace(/\s+/g, " ");
+    const hash = createHash("sha256").update(normalizedQuery).digest("hex");
+    const cacheKey = `devdesk:query-embedding:${EMBEDDING_MODEL}:${EMBEDDING_DIMENSIONS}:${hash}`; 
+    try {
+        const cached = await getCache(cacheKey);
+        if(cached){
+            const embedding=JSON.parse(cached);
+                        if (
+                Array.isArray(embedding) &&
+                embedding.length === EMBEDDING_DIMENSIONS &&
+                embedding.every(
+                    (value: unknown) =>
+                        typeof value === "number" &&
+                        Number.isFinite(value)
+                )
+            ) {
+                console.log("Query embedding cache HIT");
+                return embedding;
+            }
 
+        }
+        
+    } catch (error) {
+           console.warn("Redis cache read failed. Falling back to Gemini.error:" ,error );
+        
+    }
+      console.log("Query embedding cache MISS");
    const response = await ai.models.embedContent({
     model: EMBEDDING_MODEL,
     contents:query,
@@ -199,6 +229,12 @@ export const generateQueryEmbedding=async (query: string ): Promise<number[]>=>{
    if(!embedding || embedding.length!=EMBEDDING_DIMENSIONS){
     throw new Error("Invalid embedding returned")
    }
+   try{
+    await setCache(cacheKey , JSON.stringify(embedding) , QUERY_EMBEDDING_TTL);
+
+   }catch (error) {
+        console.warn("Redis cache write failed. Continuing without cache.");
+    }
 
 
    return embedding;
