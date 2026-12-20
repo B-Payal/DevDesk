@@ -32,6 +32,7 @@ export interface AuditState{
     findings:AuditFinding[],
     verifiedFindings:AuditFinding[],
     report: string | null
+    errors: AuditTaskError[]
 }
 
 export interface AnalystFindings{
@@ -60,4 +61,10 @@ export interface ReportRecommendation {
 export interface ReportContent {
     summary: string;
     recommendations: ReportRecommendation[];
+}
+
+export interface AuditTaskError{
+    taskId: string | null;
+    stage:"research" | "analysis" | "verification" | "planning" | "report";
+    error: string;
 }
