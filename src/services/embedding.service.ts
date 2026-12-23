@@ -139,13 +139,14 @@
 import ai from "../config/gemini.js";
 import { createHash } from "node:crypto";
 import {getCache , setCache} from "./cache.service.js";
-import { create } from "node:domain";
 
 const EMBEDDING_DIMENSIONS=768;
 const EMBEDDING_MODEL='gemini-embedding-2'
 
 const BATCH_SIZE=16;
 const MAX_RETRY=3;
+
+const inFlightEmbeddings = new Map<string, Promise<number[]>>();
 
 const wait = (ms: number)=>{
     return new Promise((resolve)=>setTimeout(resolve , ms));
@@ -185,19 +186,32 @@ const isRetryable = (error: unknown):boolean=>{
 
 const QUERY_EMBEDDING_TTL = 60 * 60 * 24;
 
-export const generateQueryEmbedding=async (query: string ): Promise<number[]>=>{
 
-    if(!query.trim()){
-        throw new Error("embedding cannot be generated for empty text")
+export const generateQueryEmbedding = async (
+    query: string
+): Promise<number[]> => {
+
+    if (!query.trim()) {
+        throw new Error("Embedding cannot be generated for empty text");
     }
+
     const normalizedQuery = query.trim().replace(/\s+/g, " ");
-    const hash = createHash("sha256").update(normalizedQuery).digest("hex");
-    const cacheKey = `devdesk:query-embedding:${EMBEDDING_MODEL}:${EMBEDDING_DIMENSIONS}:${hash}`; 
+
+    const hash = createHash("sha256")
+        .update(normalizedQuery)
+        .digest("hex");
+
+    const cacheKey =
+        `devdesk:query-embedding:${EMBEDDING_MODEL}:${EMBEDDING_DIMENSIONS}:${hash}`;
+
+    // 1. Check Redis cache
     try {
         const cached = await getCache(cacheKey);
-        if(cached){
-            const embedding=JSON.parse(cached);
-                        if (
+
+        if (cached) {
+            const embedding = JSON.parse(cached);
+
+            if (
                 Array.isArray(embedding) &&
                 embedding.length === EMBEDDING_DIMENSIONS &&
                 embedding.every(
@@ -209,37 +223,71 @@ export const generateQueryEmbedding=async (query: string ): Promise<number[]>=>{
                 console.log("Query embedding cache HIT");
                 return embedding;
             }
-
         }
-        
     } catch (error) {
-           console.warn("Redis cache read failed. Falling back to Gemini.error:" ,error );
-        
-    }
-      console.log("Query embedding cache MISS");
-   const response = await ai.models.embedContent({
-    model: EMBEDDING_MODEL,
-    contents:query,
-    config:{
-        outputDimensionality:EMBEDDING_DIMENSIONS,
-        taskType:"RETRIEVAL_QUERY"
-    }
-   })
-   const embedding=response.embeddings?.[0].values;
-   if(!embedding || embedding.length!=EMBEDDING_DIMENSIONS){
-    throw new Error("Invalid embedding returned")
-   }
-   try{
-    await setCache(cacheKey , JSON.stringify(embedding) , QUERY_EMBEDDING_TTL);
-
-   }catch (error) {
-        console.warn("Redis cache write failed. Continuing without cache.");
+        console.warn("Redis cache read failed. Falling back to Gemini.");
     }
 
+    console.log("Query embedding cache MISS");
 
-   return embedding;
+    // 2. Check whether another request is generating this embedding
+    const existingPromise = inFlightEmbeddings.get(cacheKey);
 
-}
+    if (existingPromise) {
+        console.log("Embedding already in progress. Waiting...");
+        return existingPromise;
+    }
+
+    // 3. Create the shared Gemini generation Promise
+    const embeddingPromise = (async (): Promise<number[]> => {
+
+        const response = await ai.models.embedContent({
+            model: EMBEDDING_MODEL,
+            contents: normalizedQuery,
+            config: {
+                outputDimensionality: EMBEDDING_DIMENSIONS,
+                taskType: "RETRIEVAL_QUERY"
+            }
+        });
+
+        const embedding = response.embeddings?.[0]?.values;
+
+        if (
+            !embedding ||
+            embedding.length !== EMBEDDING_DIMENSIONS
+        ) {
+            throw new Error("Invalid embedding returned");
+        }
+
+        // 4. Store in Redis
+        try {
+            await setCache(
+                cacheKey,
+                JSON.stringify(embedding),
+                QUERY_EMBEDDING_TTL
+            );
+        } catch (error) {
+            console.warn(
+                "Redis cache write failed. Continuing without cache."
+            );
+        }
+
+        return embedding;
+    })();
+
+    // 5. Register Promise so concurrent requests can reuse it
+    inFlightEmbeddings.set(cacheKey, embeddingPromise);
+
+    // 6. Wait for result and clean up
+    try {
+        return await embeddingPromise;
+    } finally {
+        if (inFlightEmbeddings.get(cacheKey) === embeddingPromise) {
+            inFlightEmbeddings.delete(cacheKey);
+        }
+    }
+};
+
 
 
 export const generateDocumentEmbeddings = async(chunks: string[]): Promise<number[][]>=>{
