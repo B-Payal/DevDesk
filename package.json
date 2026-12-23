@@ -21,7 +21,8 @@
     "mongoose": "^9.12.1",
     "multer": "^2.5.0",
     "p-limit": "^7.3.3",
-    "pdf-parse": "^2.4.5"
+    "pdf-parse": "^2.4.5",
+    "redis": "^6.4.0"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",
