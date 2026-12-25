@@ -5,6 +5,7 @@ import authRoutes from "./routes/auth.route.js"
 import WorkspaceRoutes from "./routes/workspace.route.js";
 import documentRoutes from "./routes/document.route.js";
 import aiRoutes from "./routes/ai.route.js";
+import auditRoutes from "./routes/audit.route.js"
 
 
 const app=express();
@@ -20,6 +21,7 @@ app.use("/api/auth" , authRoutes);
 app.use("/api/workspaces" , WorkspaceRoutes);
 app.use("/api/documents" , documentRoutes );
 app.use("/api/ai", aiRoutes);
+app.use("/api/audits" , auditRoutes)
 // app.listen(process.env.PORT , ()=>{
 //     console.log(`server is running on port http://localhost:${process.env.PORT}`)
 // })
