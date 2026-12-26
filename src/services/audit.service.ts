@@ -1,7 +1,8 @@
 import mongoose from "mongoose";
 import Audit from "../models/audit.model.js";
 import Workspace from "../models/workspace.model.js";
-import { runWorkspaceAudit } from "../orchestrators/audit.orchestrator.js";
+//import { runWorkspaceAudit } from "../orchestrators/audit.orchestrator.js";
+import { auditQueue } from "../queues/audit.queue.js";
 
 interface CreateAuditInput {
     workspaceId: string;
@@ -44,25 +45,21 @@ export const createAudit = async ({
     const audit = await Audit.create({
         workspaceId,
         objective: objective.trim(),
-        status: "running"
+        status: "queued"
     });
 
     try {
-        // 6. Execute existing AI workflow
-        const result = await runWorkspaceAudit(
-            objective.trim(),
-            workspaceId
-        );
-
-        // 7. Persist audit results
-        audit.plan = result.plan;
-        audit.researchResults = result.researchResults;
-        audit.findings = result.findings;
-        audit.verifiedFindings = result.verifiedFindings;
-        audit.report = result.report;
-        audit.auditErrors = result.errors ?? [];
-
-        audit.status = result.report ? "completed" : "failed";
+        //add job to BullMQ queue
+        const job = await auditQueue.add(
+            "run-audit",
+            {
+                auditId:audit._id.toString()
+            },
+            {
+                jobId:audit._id.toString()
+            }
+        )
+        audit.jobId=job.id?.toString()?? null;
 
         await audit.save();
 
@@ -75,10 +72,10 @@ export const createAudit = async ({
 
         audit.auditErrors = [{
             taskId: null,
-            stage: "report",
+            stage: "planning",
             error: error instanceof Error
                 ? error.message
-                : "Audit execution failed"
+                : "Failed to enqueue audit job"
         }];
 
         await audit.save();

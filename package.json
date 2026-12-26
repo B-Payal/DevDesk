@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "start": "node dist/server.js",
-    "build": "tsc"
+    "build": "tsc",
+    "worker:audit":"tsx src/workers/index.js"
   },
   "keywords": [],
   "type": "module",

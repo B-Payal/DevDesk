@@ -26,11 +26,11 @@ export const createAuditController = async (
             objective
         });
 
-        res.status(201).json({
-            success: true,
-            message: "Workspace audit completed successfully",
-            data: audit
-        });
+       return res.status(202).json({
+    success: true,
+    message: "Workspace audit queued successfully",
+    data: audit,
+});
 
     } catch (error) {
         return res.status(500).json({success:false , error:error})
