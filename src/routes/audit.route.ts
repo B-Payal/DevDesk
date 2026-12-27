@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { createAuditController } from "../controllers/audit.controller.js";
+import { createAuditController , getAuditStatusController } from "../controllers/audit.controller.js";
 import { authMiddleware } from "../middlewares/auth.middleware.js";
 
 const router = Router();
@@ -9,5 +9,8 @@ router.post(
     "/:workspaceId", authMiddleware,
     createAuditController
 );
-
+router.get(
+    "/:auditId", authMiddleware,
+    getAuditStatusController
+);
 export default router;

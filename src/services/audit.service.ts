@@ -83,3 +83,31 @@ export const createAudit = async ({
         throw error;
     }
 };
+
+
+export const getAuditStatus = async (auditId: string , userId :string)=>{
+    if(  !mongoose.Types.ObjectId.isValid(auditId) ||
+        !mongoose.Types.ObjectId.isValid(userId)){
+        throw new Error("Invalid audit ID or user Id")
+    }
+
+
+    const audit = await Audit.findById(auditId);
+
+       if (!audit) {
+        throw new Error("Audit not found");
+    }
+
+    const isMember = await Workspace.findOne({
+        _id: audit.workspaceId,
+        "members.userId": userId,
+    }).select("_id");
+
+     if (!isMember) {
+        throw new Error("You are not authorized to access this audit");
+    }
+
+    return audit;
+
+    
+}
