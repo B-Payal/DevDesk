@@ -65,6 +65,6 @@ export interface ReportContent {
 
 export interface AuditTaskError{
     taskId: string | null;
-    stage:"research" | "analysis" | "verification" | "planning" | "report";
+    stage:"research" | "analysis" | "verification" | "planning" | "report" | "worker";
     error: string;
 }

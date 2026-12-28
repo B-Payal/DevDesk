@@ -53,19 +53,20 @@ export const startAuditWorker = () => {
                 };
 
             } catch (error) {
-                audit.status = "failed";
+               const message = error instanceof Error 
+               ? error.message 
+               : "Audit execution failed"
+               audit.auditErrors.push({
+                taskId:null,
+                stage:"worker",
+                error:message
+               })
 
-                audit.auditErrors.push({
-                    taskId: null,
-                    stage: "report",
-                    error: error instanceof Error
-                        ? error.message
-                        : "Audit execution failed",
-                });
-
-                await audit.save();
-
-                throw error;
+               const maxAttemps = job.opts.attempts??1;
+               const willRetry = job.attemptsMade+1<maxAttemps;
+               audit.status = willRetry ? "queued" : "failed"
+               await audit.save();
+               throw error;
             }
         },
         {
