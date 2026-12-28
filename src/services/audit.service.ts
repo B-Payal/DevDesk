@@ -8,12 +8,14 @@ interface CreateAuditInput {
     workspaceId: string;
     userId: string;
     objective: string;
+    idempotencyKey: string;
 }
 
 export const createAudit = async ({
     workspaceId,
     userId,
-    objective
+    objective,
+    idempotencyKey
 }: CreateAuditInput) => {
 
     // 1. Validate workspace ID
@@ -31,6 +33,13 @@ export const createAudit = async ({
         throw new Error("Audit objective is required");
     }
 
+        // 4. Validate idempotency key
+    const normalizedKey = idempotencyKey?.trim();
+
+    if (!normalizedKey || normalizedKey.length > 128) {
+        throw new Error("Invalid idempotency key");
+    }
+
     // 4. Verify workspace membership
     const workspace = await Workspace.findOne({
         _id: workspaceId,
@@ -41,12 +50,56 @@ export const createAudit = async ({
         throw new Error("Workspace not found or access denied");
     }
 
+     // 6. Check whether this request already exists
+    const existingAudit = await Audit.findOne({
+        workspaceId,
+        idempotencyKey: normalizedKey,
+    });
+
+    if (existingAudit) {
+        if (existingAudit.objective !== objective.trim()) {
+            throw new Error(
+                "Idempotency key already used for a different objective"
+            );
+        }
+
+        return existingAudit;
+    }
+    let audit;
+
     // 5. Create persistent audit record
-    const audit = await Audit.create({
+    try{ 
+        audit = await Audit.create({
         workspaceId,
         objective: objective.trim(),
+        idempotencyKey:normalizedKey,
         status: "queued"
-    });
+    });}catch(error){
+         // Handle simultaneous requests using the same key
+        if (
+            error instanceof mongoose.mongo.MongoServerError &&
+            error.code === 11000
+        ) {
+            const existing = await Audit.findOne({
+                workspaceId,
+                idempotencyKey: normalizedKey,
+            });
+
+            if (!existing) {
+                throw error;
+            }
+
+            if (existing.objective !== objective.trim()) {
+                throw new Error(
+                    "Idempotency key already used for a different objective"
+                );
+            }
+
+            return existing;
+        }
+
+        throw error;
+    }
 
     try {
         //add job to BullMQ queue

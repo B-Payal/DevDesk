@@ -8,6 +8,13 @@ export const createAuditController = async (
 ) => {
     try {
         const userId = req.user?.userId;
+        const idempotencyKey = req.header("Idempotency-Key");
+        if (!idempotencyKey) {
+    return res.status(400).json({
+        success: false,
+        message: "Idempotency-Key header is required",
+    });
+}
         if (!userId) {
     return res.status(401).json({
         success: false,
@@ -23,7 +30,8 @@ export const createAuditController = async (
         const audit = await createAudit({
             workspaceId,
             userId , 
-            objective
+            objective,
+            idempotencyKey
         });
 
        return res.status(202).json({

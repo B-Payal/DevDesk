@@ -1,4 +1,3 @@
-import { tryCatch } from "bullmq";
 import connect from "../config/db.js";
 import { startAuditWorker } from "./audit.worker.js";
 import mongoose from "mongoose";

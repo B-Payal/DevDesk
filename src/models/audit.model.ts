@@ -55,10 +55,29 @@ const auditSchema = new Schema(
         auditErrors: {
             type: [Schema.Types.Mixed],
             default: []
-        }
+        },
+        idempotencyKey: {
+    type: String,
+    trim: true,
+    default: undefined,
+},
     },
     {
         timestamps: true
+    }
+);
+
+
+auditSchema.index(
+    {
+        workspaceId: 1,
+        idempotencyKey: 1,
+    },
+    {
+        unique: true,
+        partialFilterExpression: {
+            idempotencyKey: { $type: "string" },
+        },
     }
 );
 
